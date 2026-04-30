@@ -1,0 +1,7 @@
+name = "chudgpt-api"
+main = "src/index.js"
+compatibility_date = "2026-04-30"
+
+[vars]
+# Set this to your GH Pages URL later, e.g. https://yourname.github.io
+ALLOWED_ORIGIN = "*"

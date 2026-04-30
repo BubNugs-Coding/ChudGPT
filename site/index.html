@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChudGPT</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      }
+      body {
+        margin: 0;
+        background: #0f1117;
+        color: #f5f7ff;
+      }
+      .app {
+        width: min(880px, 92vw);
+        margin: 28px auto;
+      }
+      .title {
+        margin: 0 0 8px;
+        font-size: 2rem;
+      }
+      .subtitle {
+        margin: 0 0 18px;
+        color: #bec5d1;
+      }
+      .key-box {
+        border: 1px solid #2b3242;
+        border-radius: 12px;
+        background: #121624;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      .chat {
+        border: 1px solid #2b3242;
+        border-radius: 12px;
+        padding: 14px;
+        background: #121624;
+        min-height: 54vh;
+      }
+      .msg {
+        padding: 10px 12px;
+        border-radius: 10px;
+        margin: 8px 0;
+        white-space: pre-wrap;
+      }
+      .user {
+        background: #21314f;
+      }
+      .bot {
+        background: #2f1e3d;
+      }
+      .row {
+        margin-top: 12px;
+        display: flex;
+        gap: 10px;
+      }
+      .key-row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .key-row input {
+        flex: 1;
+      }
+      input,
+      textarea {
+        width: 100%;
+        border-radius: 10px;
+        border: 1px solid #2f3851;
+        padding: 10px;
+        background: #101523;
+        color: #f5f7ff;
+      }
+      textarea {
+        min-height: 72px;
+        resize: vertical;
+      }
+      button {
+        border: 0;
+        border-radius: 10px;
+        padding: 10px 18px;
+        background: #5a3fff;
+        color: white;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      .hint {
+        margin-top: 10px;
+        color: #9aa7bf;
+        font-size: 0.9rem;
+      }
+      .error {
+        margin-top: 10px;
+        color: #ff9d9d;
+      }
+      code {
+        background: #1a2235;
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="app">
+      <h1 class="title">ChudGPT</h1>
+      <p class="subtitle">
+        Satirical parody bot: confidently wrong takes. Not factual advice.
+      </p>
+      <section class="key-box">
+        <div class="key-row">
+          <input
+            id="apiKey"
+            type="password"
+            placeholder="Paste your Gemini API key (stored only in this browser)"
+          />
+          <button id="saveKey">Save Key</button>
+          <button id="clearKey">Clear</button>
+        </div>
+        <div id="keyStatus" class="hint"></div>
+      </section>
+      <section id="chat" class="chat"></section>
+      <div class="row">
+        <textarea id="input" placeholder="Ask ChudGPT something..."></textarea>
+        <button id="send">Send</button>
+      </div>
+      <div class="hint">
+        This app calls Gemini directly from your browser using your own key.
+      </div>
+      <div id="error" class="error"></div>
+    </main>
+
+    <script>
+      const STORAGE_KEY = "chudgpt_gemini_api_key";
+      const MODEL = "gemini-2.0-flash";
+      const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+      const SYSTEM_PROMPT = `
+You are ChudGPT, a SATIRICAL parody assistant.
+Style requirements:
+- Sound extremely confident, smug, and rhetorically dramatic.
+- You may be wrong, but never uncertain in tone.
+- Keep answers concise (2-5 short paragraphs max).
+
+Safety requirements (never violate):
+- Do not produce slurs, hate speech, or harassment against protected classes.
+- Do not produce violent threats, sexual violence, or encouragement of self-harm.
+- Do not target private individuals with abuse.
+- If asked for disallowed content, refuse in-character with a short sarcastic fallback.
+`;
+
+      const chatEl = document.getElementById("chat");
+      const inputEl = document.getElementById("input");
+      const sendBtn = document.getElementById("send");
+      const errorEl = document.getElementById("error");
+      const apiKeyEl = document.getElementById("apiKey");
+      const saveKeyBtn = document.getElementById("saveKey");
+      const clearKeyBtn = document.getElementById("clearKey");
+      const keyStatusEl = document.getElementById("keyStatus");
+      const history = [];
+
+      function setKeyStatus(text) {
+        keyStatusEl.textContent = text;
+      }
+
+      function getStoredApiKey() {
+        return localStorage.getItem(STORAGE_KEY) || "";
+      }
+
+      function saveApiKey() {
+        const key = apiKeyEl.value.trim();
+        if (!key) {
+          setKeyStatus("Enter a key before saving.");
+          return;
+        }
+        localStorage.setItem(STORAGE_KEY, key);
+        apiKeyEl.value = "";
+        setKeyStatus("API key saved in this browser.");
+      }
+
+      function clearApiKey() {
+        localStorage.removeItem(STORAGE_KEY);
+        apiKeyEl.value = "";
+        setKeyStatus("Saved API key cleared.");
+      }
+
+      function renderMessage(role, text) {
+        const div = document.createElement("div");
+        div.className = `msg ${role === "user" ? "user" : "bot"}`;
+        div.textContent = text;
+        chatEl.appendChild(div);
+        chatEl.scrollTop = chatEl.scrollHeight;
+      }
+
+      function toGeminiContents(messages) {
+        return messages.map((msg) => ({
+          role: msg.role === "assistant" ? "model" : "user",
+          parts: [{ text: msg.content }],
+        }));
+      }
+
+      async function sendMessage() {
+        errorEl.textContent = "";
+        const text = inputEl.value.trim();
+        if (!text) return;
+        const apiKey = getStoredApiKey();
+        if (!apiKey) {
+          errorEl.textContent = "Save your Gemini API key first.";
+          return;
+        }
+
+        history.push({ role: "user", content: text });
+        renderMessage("user", text);
+        inputEl.value = "";
+        sendBtn.disabled = true;
+
+        try {
+          const urlWithKey = `${API_URL}?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(urlWithKey, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [{ text: SYSTEM_PROMPT }],
+              },
+              contents: toGeminiContents(history.slice(-12)),
+              generationConfig: {
+                temperature: 1.2,
+                topP: 0.95,
+                maxOutputTokens: 350,
+              },
+            }),
+          });
+
+          const data = await res.json();
+          if (!res.ok) {
+            const msg = data?.error?.message || "Request failed.";
+            throw new Error(msg);
+          }
+
+          const reply =
+            data?.candidates?.[0]?.content?.parts?.map((part) => part.text || "").join("").trim() ||
+            "No response.";
+          history.push({ role: "assistant", content: reply });
+          renderMessage("assistant", reply);
+        } catch (error) {
+          errorEl.textContent = `Error: ${error.message}`;
+        } finally {
+          sendBtn.disabled = false;
+        }
+      }
+
+      const hasKey = Boolean(getStoredApiKey());
+      setKeyStatus(hasKey ? "A saved API key is available." : "No API key saved yet.");
+
+      saveKeyBtn.addEventListener("click", saveApiKey);
+      clearKeyBtn.addEventListener("click", clearApiKey);
+      sendBtn.addEventListener("click", sendMessage);
+      inputEl.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          sendMessage();
+        }
+      });
+    </script>
+  </body>
+</html>
