@@ -204,6 +204,19 @@ Safety requirements (never violate):
         }));
       }
 
+      function buildFriendlyError(res, data) {
+        const raw = data?.error?.message || "Request failed.";
+        if (res.status !== 429) return raw;
+
+        const retryMatch = raw.match(/Please retry in ([\d.]+)s/i);
+        const retrySeconds = retryMatch ? Math.ceil(Number(retryMatch[1])) : null;
+        const retryHint = retrySeconds
+          ? ` Try again in about ${retrySeconds}s.`
+          : " Try again shortly.";
+
+        return `Gemini quota exceeded for this API key.${retryHint} If this keeps happening, use a different key or enable billing for that key/project.`;
+      }
+
       async function sendMessage() {
         errorEl.textContent = "";
         const text = inputEl.value.trim();
@@ -239,7 +252,7 @@ Safety requirements (never violate):
 
           const data = await res.json();
           if (!res.ok) {
-            const msg = data?.error?.message || "Request failed.";
+            const msg = buildFriendlyError(res, data);
             throw new Error(msg);
           }
 
