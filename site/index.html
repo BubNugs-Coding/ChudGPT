@@ -147,6 +147,7 @@
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
           </select>
           <button id="refreshModels" type="button">Refresh</button>
+          <button id="testKey" type="button">Test Key</button>
         </div>
       </section>
       <section id="chat" class="chat"></section>
@@ -189,6 +190,7 @@ Safety requirements (never violate):
       const keyStatusEl = document.getElementById("keyStatus");
       const modelSelectEl = document.getElementById("modelSelect");
       const refreshModelsBtn = document.getElementById("refreshModels");
+      const testKeyBtn = document.getElementById("testKey");
       const history = [];
 
       function setKeyStatus(text) {
@@ -294,6 +296,12 @@ Safety requirements (never violate):
 
       function buildFriendlyError(res, data) {
         const raw = data?.error?.message || "Request failed.";
+        if (res.status === 400 && /not found|not supported/i.test(raw)) {
+          return "This model is not available for your key/API version. Click Refresh to reload valid models.";
+        }
+        if (res.status === 403 && /referer|API key/i.test(raw)) {
+          return "This key is restricted for this website origin. Create an unrestricted key (for testing) or allow this GitHub Pages URL in key restrictions.";
+        }
         if (res.status !== 429) return raw;
 
         const retryMatch = raw.match(/Please retry in ([\d.]+)s/i);
@@ -303,6 +311,45 @@ Safety requirements (never violate):
           : " Try again shortly.";
 
         return `Gemini quota exceeded for this API key.${retryHint} If this keeps happening, use a different key or enable billing for that key/project.`;
+      }
+
+      async function smokeTestModel(apiKey, modelName) {
+        const apiUrl = `${API_BASE}/${encodeURIComponent(modelName)}:generateContent`;
+        const urlWithKey = `${apiUrl}?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(urlWithKey, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "Reply with: ok" }] }],
+            generationConfig: { maxOutputTokens: 8 },
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(buildFriendlyError(res, data));
+        }
+      }
+
+      async function testKey() {
+        errorEl.textContent = "";
+        const apiKey = getStoredApiKey();
+        if (!apiKey) {
+          setKeyStatus("Save an API key first, then click Test Key.");
+          return;
+        }
+        testKeyBtn.disabled = true;
+        refreshModelsBtn.disabled = true;
+        try {
+          await refreshModels();
+          const model = modelSelectEl.value;
+          await smokeTestModel(apiKey, model);
+          setKeyStatus(`Key works. Model "${model}" is reachable.`);
+        } catch (error) {
+          errorEl.textContent = `Error: ${error.message}`;
+        } finally {
+          testKeyBtn.disabled = false;
+          refreshModelsBtn.disabled = false;
+        }
       }
 
       async function sendMessage() {
@@ -365,6 +412,7 @@ Safety requirements (never violate):
       saveKeyBtn.addEventListener("click", saveApiKey);
       clearKeyBtn.addEventListener("click", clearApiKey);
       refreshModelsBtn.addEventListener("click", refreshModels);
+      testKeyBtn.addEventListener("click", testKey);
       modelSelectEl.addEventListener("change", () => {
         saveSelectedModel(modelSelectEl.value);
       });
