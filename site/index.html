@@ -78,6 +78,9 @@
       .model-row select {
         min-width: 180px;
       }
+      .model-row button {
+        padding: 8px 12px;
+      }
       input,
       select,
       textarea {
@@ -142,9 +145,8 @@
           <label for="modelSelect">Model</label>
           <select id="modelSelect">
             <option value="gemini-2.0-flash">gemini-2.0-flash</option>
-            <option value="gemini-1.5-flash">gemini-1.5-flash</option>
-            <option value="gemini-1.5-pro">gemini-1.5-pro</option>
           </select>
+          <button id="refreshModels" type="button">Refresh</button>
         </div>
       </section>
       <section id="chat" class="chat"></section>
@@ -186,6 +188,7 @@ Safety requirements (never violate):
       const clearKeyBtn = document.getElementById("clearKey");
       const keyStatusEl = document.getElementById("keyStatus");
       const modelSelectEl = document.getElementById("modelSelect");
+      const refreshModelsBtn = document.getElementById("refreshModels");
       const history = [];
 
       function setKeyStatus(text) {
@@ -203,6 +206,58 @@ Safety requirements (never violate):
 
       function saveSelectedModel(model) {
         localStorage.setItem(MODEL_STORAGE_KEY, model);
+      }
+
+      function renderModelOptions(models) {
+        modelSelectEl.innerHTML = "";
+        for (const model of models) {
+          const option = document.createElement("option");
+          option.value = model;
+          option.textContent = model;
+          modelSelectEl.appendChild(option);
+        }
+      }
+
+      async function refreshModels() {
+        errorEl.textContent = "";
+        const apiKey = getStoredApiKey();
+        if (!apiKey) {
+          setKeyStatus("Save an API key first, then click Refresh.");
+          return;
+        }
+
+        refreshModelsBtn.disabled = true;
+        try {
+          const listUrl = `${API_BASE}?key=${encodeURIComponent(apiKey)}`;
+          const res = await fetch(listUrl);
+          const data = await res.json();
+          if (!res.ok) {
+            const msg = data?.error?.message || "Failed to list models.";
+            throw new Error(msg);
+          }
+
+          const availableModels = (data?.models || [])
+            .filter((m) => Array.isArray(m?.supportedGenerationMethods))
+            .filter((m) => m.supportedGenerationMethods.includes("generateContent"))
+            .map((m) => String(m.name || "").replace(/^models\//, ""))
+            .filter(Boolean)
+            .sort();
+
+          if (availableModels.length === 0) {
+            throw new Error("No generateContent models available for this key.");
+          }
+
+          renderModelOptions(availableModels);
+          const preferred = getSelectedModel();
+          const modelToUse = availableModels.includes(preferred) ? preferred : availableModels[0];
+          modelSelectEl.value = modelToUse;
+          saveSelectedModel(modelToUse);
+          setKeyStatus(`Loaded ${availableModels.length} available models for this key.`);
+        } catch (error) {
+          errorEl.textContent = `Error: ${error.message}`;
+        } finally {
+          refreshModelsBtn.disabled = false;
+        }
       }
 
       function saveApiKey() {
@@ -309,6 +364,7 @@ Safety requirements (never violate):
 
       saveKeyBtn.addEventListener("click", saveApiKey);
       clearKeyBtn.addEventListener("click", clearApiKey);
+      refreshModelsBtn.addEventListener("click", refreshModels);
       modelSelectEl.addEventListener("change", () => {
         saveSelectedModel(modelSelectEl.value);
       });
@@ -319,6 +375,10 @@ Safety requirements (never violate):
           sendMessage();
         }
       });
+
+      if (hasKey) {
+        refreshModels();
+      }
     </script>
   </body>
 </html>
