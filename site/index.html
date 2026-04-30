@@ -65,7 +65,21 @@
       .key-row input {
         flex: 1;
       }
+      .model-row {
+        margin-top: 10px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .model-row label {
+        color: #9aa7bf;
+        font-size: 0.9rem;
+      }
+      .model-row select {
+        min-width: 180px;
+      }
       input,
+      select,
       textarea {
         width: 100%;
         border-radius: 10px;
@@ -124,6 +138,14 @@
           <button id="clearKey">Clear</button>
         </div>
         <div id="keyStatus" class="hint"></div>
+        <div class="model-row">
+          <label for="modelSelect">Model</label>
+          <select id="modelSelect">
+            <option value="gemini-2.0-flash">gemini-2.0-flash</option>
+            <option value="gemini-1.5-flash">gemini-1.5-flash</option>
+            <option value="gemini-1.5-pro">gemini-1.5-pro</option>
+          </select>
+        </div>
       </section>
       <section id="chat" class="chat"></section>
       <div class="row">
@@ -138,8 +160,9 @@
 
     <script>
       const STORAGE_KEY = "chudgpt_gemini_api_key";
-      const MODEL = "gemini-2.0-flash";
-      const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+      const MODEL_STORAGE_KEY = "chudgpt_gemini_model";
+      const DEFAULT_MODEL = "gemini-2.0-flash";
+      const API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
       const SYSTEM_PROMPT = `
 You are ChudGPT, a SATIRICAL parody assistant.
 Style requirements:
@@ -162,6 +185,7 @@ Safety requirements (never violate):
       const saveKeyBtn = document.getElementById("saveKey");
       const clearKeyBtn = document.getElementById("clearKey");
       const keyStatusEl = document.getElementById("keyStatus");
+      const modelSelectEl = document.getElementById("modelSelect");
       const history = [];
 
       function setKeyStatus(text) {
@@ -170,6 +194,15 @@ Safety requirements (never violate):
 
       function getStoredApiKey() {
         return localStorage.getItem(STORAGE_KEY) || "";
+      }
+
+      function getSelectedModel() {
+        const stored = localStorage.getItem(MODEL_STORAGE_KEY);
+        return stored || DEFAULT_MODEL;
+      }
+
+      function saveSelectedModel(model) {
+        localStorage.setItem(MODEL_STORAGE_KEY, model);
       }
 
       function saveApiKey() {
@@ -222,6 +255,7 @@ Safety requirements (never violate):
         const text = inputEl.value.trim();
         if (!text) return;
         const apiKey = getStoredApiKey();
+        const selectedModel = getSelectedModel();
         if (!apiKey) {
           errorEl.textContent = "Save your Gemini API key first.";
           return;
@@ -233,7 +267,8 @@ Safety requirements (never violate):
         sendBtn.disabled = true;
 
         try {
-          const urlWithKey = `${API_URL}?key=${encodeURIComponent(apiKey)}`;
+          const apiUrl = `${API_BASE}/${encodeURIComponent(selectedModel)}:generateContent`;
+          const urlWithKey = `${apiUrl}?key=${encodeURIComponent(apiKey)}`;
           const res = await fetch(urlWithKey, {
             method: "POST",
             headers: { "content-type": "application/json" },
@@ -269,10 +304,14 @@ Safety requirements (never violate):
       }
 
       const hasKey = Boolean(getStoredApiKey());
+      modelSelectEl.value = getSelectedModel();
       setKeyStatus(hasKey ? "A saved API key is available." : "No API key saved yet.");
 
       saveKeyBtn.addEventListener("click", saveApiKey);
       clearKeyBtn.addEventListener("click", clearApiKey);
+      modelSelectEl.addEventListener("change", () => {
+        saveSelectedModel(modelSelectEl.value);
+      });
       sendBtn.addEventListener("click", sendMessage);
       inputEl.addEventListener("keydown", (event) => {
         if (event.key === "Enter" && !event.shiftKey) {
